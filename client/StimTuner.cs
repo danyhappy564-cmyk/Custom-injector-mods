@@ -5,8 +5,10 @@ using Comfort.Common;
 using EFT;
 using EFT.HealthSystem;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using JsonType;
 using Settings = EFT.HealthSystem.EffectsSettings.StimulatorSettings.StimulatorBuffSettings;
+using BuffTable = Il2CppSystem.Collections.Generic.Dictionary<string, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.HealthSystem.EffectsSettings.StimulatorSettings.StimulatorBuffSettings>>;
 
 namespace Nocturne.Client;
 
@@ -29,7 +31,7 @@ internal sealed class StimTuner
 
         /// <summary>
         /// Captured up front: the game's own buff/debuff verdict (<c>BuffType.IsBuff(Value)</c>)
-        /// depends on Value, 그리고 we scale Value, so reading it later would flip on its own.
+        /// depends on Value, and we scale Value, so reading it later would flip on its own.
         /// </summary>
         internal bool IsBuff;
     }
@@ -67,11 +69,14 @@ internal sealed class StimTuner
 
     private readonly List<EffectRow> _effects = new();
 
+    /// <summary>Buff table keys that belong to an injector other than Nocturne.</summary>
+    private readonly HashSet<string> _stimKeys = new();
+
     /// <summary>Nocturne's own template, if the server mod registered it. Tuned, never scaled.
 
     private StimulatorTemplate? _nocturne;
     
-    private Dictionary<string, Settings[]>? _bound;
+    private BuffTable? _bound;
     private ItemTemplates? _boundTemplates;
     private bool _dirty;
     private bool _warnedMissingKey;
@@ -103,22 +108,26 @@ internal sealed class StimTuner
             return;
         }
 
-        if (!ReferenceEquals(buffs, _bound))
-        {
-            CaptureVanilla(buffs);
-            _bound = buffs;
-            _dirty = true;
-        }
-
         // Stimulant templates arrive with the item factory, on its own schedule, so they are bound
         // separately from the buff table.
         var templates = Singleton<ItemFactory>.Instantiated
             ? Singleton<ItemFactory>.Instance?.ItemTemplates
             : null;
-        if (templates != null && templates.Count > 0 && !ReferenceEquals(templates, _boundTemplates))
+        if (templates != null && templates.Count > 0 && !Il2.Same(templates, _boundTemplates))
         {
             CaptureEffects(templates);
             _boundTemplates = templates;
+            _bound = null;
+            _dirty = true;
+        }
+
+        // The table also holds food, drink, gas, frostbite and melee wound rows. Which ones belong to
+        // an injector is only known from the templates, so the rows are captured after them.
+        if (_boundTemplates != null && !Il2.Same(buffs, _bound))
+        {
+            RestoreVanilla();
+            CaptureVanilla(buffs);
+            _bound = buffs;
             _dirty = true;
         }
 
@@ -132,19 +141,22 @@ internal sealed class StimTuner
     }
 
     /// <summary>
-    /// Snapshots the duration and value of every vanilla buff row. Nocturne's own rows are skipped
-    /// because the plugin rebuilds those from scratch rather than scaling them.
+    /// Snapshots the duration and value of every buff row an injector uses. Nocturne's own rows are
+    /// skipped because the plugin rebuilds those from scratch rather than scaling them.
     /// </summary>
-    private void CaptureVanilla(Dictionary<string, Settings[]> buffs)
+    private void CaptureVanilla(BuffTable buffs)
     {
         _vanilla.Clear();
+        var keys = 0;
 
         foreach (var pair in buffs)
         {
-            if (pair.Key == NocturneBuffs.BuffsKey || pair.Value == null)
+            if (pair.Value == null || !_stimKeys.Contains(pair.Key))
             {
                 continue;
             }
+
+            keys++;
 
             foreach (var row in pair.Value)
             {
@@ -163,7 +175,17 @@ internal sealed class StimTuner
             }
         }
 
-        _log.LogInfo($"Captured {_vanilla.Count} vanilla stimulator buff row(s) across {buffs.Count - 1} stim(s).");
+        _log.LogInfo($"Captured {_vanilla.Count} vanilla stimulator buff row(s) across {keys} stim(s).");
+    }
+
+    /// <summary>Puts captured rows back before a new capture, so our own values never become the baseline.</summary>
+    private void RestoreVanilla()
+    {
+        foreach (var row in _vanilla)
+        {
+            row.Target.Duration = row.BaseDuration;
+            row.Target.Value = row.BaseValue;
+        }
     }
 
     /// <summary>
@@ -179,12 +201,13 @@ internal sealed class StimTuner
     private void CaptureEffects(ItemTemplates templates)
     {
         _effects.Clear();
+        _stimKeys.Clear();
         _nocturne = null;
 
         var stims = 0;
-        foreach (var pair in templates)
+        foreach (var template in templates.Values)
         {
-            if (!(pair.Value is StimulatorTemplate stim))
+            if (!Il2.Is(template, out StimulatorTemplate stim))
             {
                 continue;
             }
@@ -200,6 +223,10 @@ internal sealed class StimTuner
             }
 
             stims++;
+            if (!string.IsNullOrEmpty(stim.StimulatorBuffs))
+            {
+                _stimKeys.Add(stim.StimulatorBuffs);
+            }
             
             if (stim.DamageEffects != null)
             {
@@ -250,7 +277,7 @@ internal sealed class StimTuner
             + (_nocturne == null ? "." : "; SJ-0 «Nocturne» found and tuned separately."));
     }
 
-    private void Apply(Dictionary<string, Settings[]> buffs)
+    private void Apply(BuffTable buffs)
     {
         var on = _settings.Enabled.Value;
 
@@ -271,7 +298,7 @@ internal sealed class StimTuner
     /// makes "효과 · 사용" an actual on/off: a disabled effect contributes no rows at all, so the
     /// game never rolls it and the tooltip never lists it.
     /// </summary>
-    private void ApplyNocturne(Dictionary<string, Settings[]> buffs, bool on)
+    private void ApplyNocturne(BuffTable buffs, bool on)
     {
         if (!buffs.ContainsKey(NocturneBuffs.BuffsKey))
         {
@@ -323,7 +350,7 @@ internal sealed class StimTuner
 
         // Swapped in one assignment: an injection that reads Length and then indexes must never see
         // a half-built array.
-        buffs[NocturneBuffs.BuffsKey] = rows.ToArray();
+        buffs[NocturneBuffs.BuffsKey] = new Il2CppReferenceArray<Settings>(rows.ToArray());
     }
 
     /// <summary>
@@ -344,7 +371,7 @@ internal sealed class StimTuner
             return;
         }
 
-        var rows = new Dictionary<EDamageEffectType, DamageEffectSpecification>();
+        var rows = new Il2CppSystem.Collections.Generic.Dictionary<EDamageEffectType, DamageEffectSpecification>();
 
         foreach (var binding in _settings.Effects)
         {

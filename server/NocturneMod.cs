@@ -4,8 +4,9 @@ using SPTarkov.Server.Core.DI;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
+using SPTarkov.Server.Core.Models.Spt.Config;
 using SPTarkov.Server.Core.Models.Spt.Tables;
-using SptBuff = SPTarkov.Server.Core.Models.Spt.Tables.Buff;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 
 namespace Nocturne.Server;
 
@@ -22,21 +23,22 @@ namespace Nocturne.Server;
 /// assort, 그리고 nowhere else — so it cannot be found in raid.
 /// </summary>
 /// <remarks>
-/// Runs at <see cref="OnLoadOrder.Preload"/> because SPT 4.1's <c>DatabaseIntegrityService</c>
+/// Runs at <see cref="OnLoadOrder.Preload"/> because the server's <c>DatabaseIntegrityService</c>
 /// snapshots <c>TemplateTable.Items</c> once profiles have loaded and throws if anything appeared
-/// after that. Preload is the last slot that beats the snapshot, 그리고 the database is already fully
+/// after that. Preload is the last slot that beats the snapshot, and the database is already fully
 /// imported by then. Registering the item any later takes the whole server down on boot.
 /// Handbook entries want to be in before <c>HandbookCallbacks</c> processes them anyway, so this is
 /// the right slot on both counts. The trader offer is a separate step —
 /// see <see cref="NocturneTraderOffer"/>.
 /// </remarks>
 [Injectable(InjectionType.Singleton, TypePriority = OnLoadOrder.Preload + 50)]
-    class NocturneMod(
+public class NocturneMod(
     ISptLogger<NocturneMod> logger,
     NocturneConfigLoader configLoader,
     TemplateTable templates,
     GlobalTable globals,
-    LocaleTable locales
+    LocaleTable locales,
+    RagfairConfig ragfairConfig
 ) : IOnLoad
 {
     internal const string LogPrefix = "[Nocturne]";
@@ -93,7 +95,7 @@ namespace Nocturne.Server;
     /// </summary>
     private void RegisterBuffs()
     {
-        var rows = new List<SptBuff>();
+        var rows = new List<StimulatorBuff>();
         foreach (var spec in NocturneBuffs.All)
         {
             if (!spec.DefaultEnabled)
@@ -103,7 +105,7 @@ namespace Nocturne.Server;
 
             foreach (var buff in spec.Build(spec.DefaultDuration, spec.DefaultStrength))
             {
-                rows.Add(new SptBuff
+                rows.Add(new StimulatorBuff
                 {
                     BuffType = buff.BuffType,
                     Chance = buff.Chance,
@@ -213,13 +215,16 @@ namespace Nocturne.Server;
             Price = config.HandbookPrice,
         });
 
-        // The flea prices offers from this table, not from the handbook, so both get set.
+        // The server works its flea prices out as handbook price x a multiplier (1.5 by default) and writes them over
+        // this table, so the multiplier is set to the one that gives the configured price.
+        ragfairConfig.Dynamic.GenerateBaseFleaPrices.ItemTplMultiplierOverride[itemId] =
+            config.HandbookPrice > 0 ? (double)FleaPrice(config) / config.HandbookPrice : 1;
         templates.Prices[itemId] = FleaPrice(config);
     }
 
     /// <summary>
     /// Adds the item's name, short name and description to every installed locale. Locales are
-    /// <c>LazyLoad</c> in 4.1, so this registers a transformer that runs whenever a locale is
+    /// <c>LazyLoad</c>, so this registers a transformer that runs whenever a locale is
     /// actually deserialised rather than forcing them all to load at boot.
     /// </summary>
     private void RegisterLocales(MongoId itemId)
@@ -228,7 +233,7 @@ namespace Nocturne.Server;
 
         foreach (var (localeId, lazyLocale) in locales.Global)
         {
-            var description = localeId.StartsWith("ko", StringComparison.OrdinalIgnoreCase)
+            var description = localeId == "kr"
                 ? DescriptionKo
                 : DescriptionEn;
 

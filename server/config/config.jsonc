@@ -9,7 +9,7 @@
   // 핸드북(도감) 가격. 루블.
   "HandbookPrice": 145000,
 
-  // 플리마켓 가격. 루블. 0이면 HandbookPrice 를 그대로 씁니다.
+  // 플리마켓 가격. 루블. 0이면 HandbookPrice 를 그대로 씁니다. HandbookPrice 보다 낮게 적으면 HandbookPrice 로 팔립니다.
   // SPT는 핸드북이 아니라 이 가격표를 보고 매물을 만듭니다.
   "FleaPrice": 0,
 
