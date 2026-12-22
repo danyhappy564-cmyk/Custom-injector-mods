@@ -13,6 +13,8 @@
 
 **현재 기준 SPT 5.0**
 
+SPT 4.1을 쓰시면 [이전 판(1.2.0)](https://github.com/danyhappy564-cmyk/Custom-injector-mods/releases/tag/1.2.0)을 받으십시오. 소스는 [`4.1` 브랜치](https://github.com/danyhappy564-cmyk/Custom-injector-mods/tree/refs/heads/4.1)에 있습니다.
+
 # SJ-0 «Nocturne»
 
 효과를 **게임 안 F12에서 직접 정하는 주사기**입니다. 게임에 원래 있는 주사기 전체의 지속 시간과 세기도 한 번에 조절할 수 있습니다.

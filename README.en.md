@@ -13,6 +13,8 @@ A collection of custom injectors. It currently contains one: **SJ-0 «Nocturne»
 
 **Current target: SPT 5.0**
 
+On SPT 4.1, use the [previous release (1.2.0)](https://github.com/danyhappy564-cmyk/Custom-injector-mods/releases/tag/1.2.0). Its source is on the [`4.1` branch](https://github.com/danyhappy564-cmyk/Custom-injector-mods/tree/refs/heads/4.1).
+
 # SJ-0 «Nocturne»
 
 An injector whose **effects you set yourself in the F12 menu**. It can also scale the duration and strength of every injector already in the game.
